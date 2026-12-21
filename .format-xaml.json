@@ -34,13 +34,6 @@
     "xmlns:d",
     "xmlns:mc",
 
-    // Behaviors
-    "xmlns:i",
-
-    // Smart
-    "xmlns:s",
-    "xmlns:navigation",
-
     // Resources
     "xmlns:fonts",
     "xmlns:strings",
@@ -95,9 +88,6 @@
     "x:Key, Key",
     "x:Name, Name",
 
-    // Behavior key
-    "s:Behavior.Key",
-
     // Style target
     "TargetType, BasedOn",
 
@@ -114,7 +104,6 @@
 
     // Data type and data context
     "x:DataType",
-    "s:DataContextResolver.*",
     "DataContext",
     "d:DataContext",
 
@@ -139,8 +128,6 @@
     // Attached properties
     "controls:*",
     "behaviors:*",
-    "s:*",
-    "navigation:*",
     "effects:*",
 
     // Layout
@@ -214,14 +201,10 @@
     // Input
     "TextInputOptions.ContentType",
 
-    // Gauge
-    "Speed",
-    "GaugeWidth",
-
     // Toggle switch
     "OnContent, OffContent",
 
-    // Control-specific
+    // Drop shadow
     "OffsetX, OffsetY",
 
     // Slider
@@ -242,15 +225,7 @@
 
     // Events
     "Click",
-    "PointerPressed, PointerReleased, PointerCaptureLost",
-
-    // Converter properties
-    "TrueValue, FalseValue",
-    "HandleEmptyString",
-    "NullValue",
-    "NonNullValue",
-    "DefaultValue",
-    "Plural, Singular"
+    "PointerPressed, PointerReleased, PointerCaptureLost"
   ],
   "separateAttributeGroups": true,
   "separateCatchAllAttributes": true,
