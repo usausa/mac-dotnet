@@ -240,6 +240,10 @@
   "spaceBeforeClosingSlash": true,
   "collapseEmptyElements": "whitespace",
 
+  // Attribute values
+  "formatMarkupExtensions": true,
+  "thicknessAttributes": [ "Margin", "Padding", "BorderThickness", "CornerRadius" ],
+
   // Comments
   "commentPadding": 1
 }
