@@ -27,15 +27,15 @@ public sealed class NetworkStatEntry
 
     public string Name { get; }
 
-    public string? DisplayName { get; }
+    public string? DisplayName { get; private set; }
 
-    public NetworkInterfaceType InterfaceType { get; }
+    public NetworkInterfaceType InterfaceType { get; private set; }
 
     // SC service metadata
 
-    public bool IsRegistered { get; }
+    public bool IsRegistered { get; private set; }
 
-    public bool IsHidden { get; }
+    public bool IsHidden { get; private set; }
 
     public bool IsEnabled { get; internal set; }
 
@@ -66,14 +66,37 @@ public sealed class NetworkStatEntry
     public ulong Collisions { get; internal set; }
     public ulong NoProto { get; internal set; }
 
-    internal NetworkStatEntry(string name, string? displayName, NetworkInterfaceType interfaceType, bool isRegistered, bool isHidden)
+    internal NetworkStatEntry(string name)
     {
         Name = name;
-        DisplayName = displayName;
-        InterfaceType = interfaceType;
-        IsRegistered = isRegistered;
-        IsHidden = isHidden;
     }
+
+    internal void ApplyService(NetworkService? service, bool includeAll)
+    {
+        DisplayName = service?.DisplayName;
+        InterfaceType = service?.InterfaceType ?? NetworkInterfaceType.Unknown;
+        IsRegistered = service is not null;
+        IsHidden = service?.IsHidden ?? false;
+        IsEnabled = false;
+        Target = includeAll || (IsRegistered && !IsHidden);
+    }
+}
+
+internal sealed class NetworkService(byte[] serviceId, string? bsdName, string? displayName, NetworkInterfaceType interfaceType, bool isHidden)
+{
+    public byte[] ServiceId { get; } = serviceId;
+
+    public string? BsdName { get; } = bsdName;
+
+    public string? DisplayName { get; } = displayName;
+
+    public NetworkInterfaceType InterfaceType { get; } = interfaceType;
+
+    public bool IsHidden { get; } = isHidden;
+
+    public bool IsEnabled { get; set; }
+
+    public bool Live { get; set; }
 }
 
 public sealed class NetworkStat : IDisposable
@@ -88,7 +111,7 @@ public sealed class NetworkStat : IDisposable
 
     private readonly List<NetworkStatEntry> filteredInterfaces = [];
 
-    private readonly List<ServiceInterface> serviceInterfaces = [];
+    private readonly List<NetworkService> networkServices = [];
 
     private byte[] preferencesSignature = [];
 
@@ -149,13 +172,17 @@ public sealed class NetworkStat : IDisposable
                     return false;
                 }
 
+                var changed = RefreshServices();
                 foreach (var iface in interfaces)
                 {
                     iface.Live = false;
+                    if (changed)
+                    {
+                        iface.ApplyService(FindService(iface.Name), includeAll);
+                    }
                 }
 
                 var added = false;
-                var filterAdded = false;
 
                 Span<char> nameBuffer = stackalloc char[IFNAMSIZ];
 
@@ -184,17 +211,11 @@ public sealed class NetworkStat : IDisposable
 
                     if (iface is null)
                     {
-                        iface = CreateEntry(name.ToString());
-                        iface.Target = includeAll || (iface.IsRegistered && !iface.IsHidden);
+                        iface = new NetworkStatEntry(name.ToString());
+                        iface.ApplyService(FindService(iface.Name), includeAll);
 
                         interfaces.Add(iface);
                         added = true;
-
-                        if (!includeAll && iface.Target)
-                        {
-                            filteredInterfaces.Add(iface);
-                            filterAdded = true;
-                        }
                     }
 
                     if (iface.Target)
@@ -221,27 +242,32 @@ public sealed class NetworkStat : IDisposable
 
                 for (var i = interfaces.Count - 1; i >= 0; i--)
                 {
-                    var iface = interfaces[i];
-                    if (!iface.Live)
+                    if (!interfaces[i].Live)
                     {
-                        if (iface.Target)
-                        {
-                            filteredInterfaces.Remove(iface);
-                        }
                         interfaces.RemoveAt(i);
+                        changed = true;
                     }
                 }
 
                 if (added)
                 {
                     interfaces.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
-                    if (filterAdded)
+                    changed = true;
+                }
+
+                if (changed && !includeAll)
+                {
+                    filteredInterfaces.Clear();
+                    foreach (var iface in interfaces)
                     {
-                        filteredInterfaces.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.Name, b.Name));
+                        if (iface.Target)
+                        {
+                            filteredInterfaces.Add(iface);
+                        }
                     }
                 }
 
-                RefreshEnabledState();
+                ApplyEnabledState();
 
                 UpdateAt = DateTime.Now;
 
@@ -254,35 +280,21 @@ public sealed class NetworkStat : IDisposable
         }
     }
 
-    private unsafe void RefreshEnabledState()
+    private unsafe bool RefreshServices()
     {
-        var hasTarget = false;
-        foreach (var iface in interfaces)
-        {
-            if (iface.IsRegistered && !iface.IsHidden)
-            {
-                hasTarget = true;
-                break;
-            }
-        }
-
-        if (!hasTarget)
-        {
-            return;
-        }
-
         using var prefs = new CFRef(SCPreferencesCreate(IntPtr.Zero, PreferencesName, IntPtr.Zero));
         if (!prefs.IsValid)
         {
-            return;
+            return false;
         }
 
         using var services = new CFRef(SCNetworkServiceCopyAll(prefs));
         if (!services.IsValid)
         {
-            return;
+            return false;
         }
 
+        var changed = false;
         var signature = SCPreferencesGetSignature(prefs);
         if (signature != IntPtr.Zero)
         {
@@ -290,11 +302,12 @@ public sealed class NetworkStat : IDisposable
             if (!signatureBytes.SequenceEqual(preferencesSignature))
             {
                 preferencesSignature = signatureBytes.ToArray();
-                serviceInterfaces.Clear();
+                networkServices.Clear();
+                changed = true;
             }
         }
 
-        foreach (var item in serviceInterfaces)
+        foreach (var item in networkServices)
         {
             item.Live = false;
         }
@@ -325,8 +338,8 @@ public sealed class NetworkStat : IDisposable
 
             id = id[..length];
 
-            var cached = default(ServiceInterface);
-            foreach (var item in serviceInterfaces)
+            var cached = default(NetworkService);
+            foreach (var item in networkServices)
             {
                 if (id.SequenceEqual(item.ServiceId))
                 {
@@ -337,33 +350,51 @@ public sealed class NetworkStat : IDisposable
 
             if (cached is null)
             {
-                cached = new ServiceInterface(id.ToArray(), GetInterfaceBsdName(service));
-                serviceInterfaces.Add(cached);
+                cached = CreateService(prefs, service, id.ToArray());
+                networkServices.Add(cached);
+                changed = true;
             }
 
             cached.Live = true;
+            cached.IsEnabled = (cached.BsdName is not null) && SCNetworkServiceGetEnabled(service);
+        }
 
-            var bsdName = cached.BsdName;
-            if (bsdName is null)
+        for (var i = networkServices.Count - 1; i >= 0; i--)
+        {
+            if (!networkServices[i].Live)
             {
-                continue;
-            }
-
-            foreach (var entry in interfaces)
-            {
-                if (entry.IsRegistered && !entry.IsHidden && (entry.Name == bsdName))
-                {
-                    entry.IsEnabled = SCNetworkServiceGetEnabled(service);
-                    break;
-                }
+                networkServices.RemoveAt(i);
+                changed = true;
             }
         }
 
-        for (var i = serviceInterfaces.Count - 1; i >= 0; i--)
+        return changed;
+    }
+
+    private NetworkService? FindService(string bsdName)
+    {
+        foreach (var service in networkServices)
         {
-            if (!serviceInterfaces[i].Live)
+            if (service.BsdName == bsdName)
             {
-                serviceInterfaces.RemoveAt(i);
+                return service;
+            }
+        }
+
+        return null;
+    }
+
+    private void ApplyEnabledState()
+    {
+        foreach (var service in networkServices)
+        {
+            foreach (var iface in interfaces)
+            {
+                if (iface.IsRegistered && !iface.IsHidden && (iface.Name == service.BsdName))
+                {
+                    iface.IsEnabled = service.IsEnabled;
+                    break;
+                }
             }
         }
     }
@@ -372,49 +403,20 @@ public sealed class NetworkStat : IDisposable
     // Helper
     //--------------------------------------------------------------------------------
 
-    private static NetworkStatEntry CreateEntry(string bsdName)
+    private static NetworkService CreateService(IntPtr prefs, IntPtr service, byte[] serviceId)
     {
-        using var prefs = new CFRef(SCPreferencesCreate(IntPtr.Zero, PreferencesName, IntPtr.Zero));
-        if (!prefs.IsValid)
+        var iface = SCNetworkServiceGetInterface(service);
+        if (iface == IntPtr.Zero)
         {
-            return new NetworkStatEntry(bsdName, null, NetworkInterfaceType.Unknown, false, false);
+            return new NetworkService(serviceId, null, null, NetworkInterfaceType.Unknown, false);
         }
 
-        using var services = new CFRef(SCNetworkServiceCopyAll(prefs));
-        if (!services.IsValid)
-        {
-            return new NetworkStatEntry(bsdName, null, NetworkInterfaceType.Unknown, false, false);
-        }
-
-        var count = CFArrayGetCount(services);
-        for (var i = 0L; i < count; i++)
-        {
-            var service = CFArrayGetValueAtIndex(services, i);
-            if (service == IntPtr.Zero)
-            {
-                continue;
-            }
-
-            var iface = SCNetworkServiceGetInterface(service);
-            if (iface == IntPtr.Zero)
-            {
-                continue;
-            }
-
-            var name = ToManagedString(SCNetworkInterfaceGetBSDName(iface));
-            if (name != bsdName)
-            {
-                continue;
-            }
-
-            var displayName = ToManagedString(SCNetworkServiceGetName(service));
-            var interfaceType = ParseInterfaceType(ToManagedString(SCNetworkInterfaceGetInterfaceType(iface)));
-            var isHidden = IsHiddenConfiguration(prefs, service);
-            return new NetworkStatEntry(bsdName, displayName, interfaceType, true, isHidden);
-        }
-
-        // SC service not found
-        return new NetworkStatEntry(bsdName, null, NetworkInterfaceType.Unknown, false, false);
+        return new NetworkService(
+            serviceId,
+            ToManagedString(SCNetworkInterfaceGetBSDName(iface)),
+            ToManagedString(SCNetworkServiceGetName(service)),
+            ParseInterfaceType(ToManagedString(SCNetworkInterfaceGetInterfaceType(iface))),
+            IsHiddenConfiguration(prefs, service));
     }
 
     private static bool IsHiddenConfiguration(IntPtr prefs, IntPtr service)
@@ -464,20 +466,5 @@ public sealed class NetworkStat : IDisposable
         }
 
         return buffer[..Encoding.UTF8.GetChars(bytes, buffer)];
-    }
-
-    private static string? GetInterfaceBsdName(IntPtr service)
-    {
-        var iface = SCNetworkServiceGetInterface(service);
-        return iface != IntPtr.Zero ? ToManagedString(SCNetworkInterfaceGetBSDName(iface)) : null;
-    }
-
-    private sealed class ServiceInterface(byte[] serviceId, string? bsdName)
-    {
-        public byte[] ServiceId { get; } = serviceId;
-
-        public string? BsdName { get; } = bsdName;
-
-        public bool Live { get; set; }
     }
 }

@@ -38,8 +38,8 @@ public sealed class PowerManagementStat : IDisposable
 
     public ThermalState ThermalState { get; private set; }
 
-    // kIOPMThermalLevel* value (0 = Normal, 100 = Danger, 10 = Crisis), -1 when not published
-    public int ThermalWarningLevel { get; private set; }
+    // kIOPMThermalLevel* value (0 = Normal, 100 = Danger, 10 = Crisis), null when not published
+    public int? ThermalWarningLevel { get; private set; }
 
     // Low power mode
 
@@ -47,15 +47,15 @@ public sealed class PowerManagementStat : IDisposable
 
     public bool IsLowPowerModeEnabled { get; private set; }
 
-    // CPU power limits (-1 when not published)
+    // CPU power limits (null when not published)
 
     // %
-    public int CpuSpeedLimit { get; private set; }
+    public int? CpuSpeedLimit { get; private set; }
 
-    public int CpuAvailableCpus { get; private set; }
+    public int? CpuAvailableCpus { get; private set; }
 
     // %
-    public int CpuSchedulerLimit { get; private set; }
+    public int? CpuSchedulerLimit { get; private set; }
 
     // Sleep assertions
 
@@ -100,7 +100,7 @@ public sealed class PowerManagementStat : IDisposable
             : ThermalState.Unknown;
         IsLowPowerModeEnabled = LowPowerModeSupported && objc_msgSend_bool(context.ProcessInfo, context.LowPowerModeSelector);
 
-        ThermalWarningLevel = IOPMGetThermalWarningLevel(out var level) == kIOReturnSuccess ? (int)level : -1;
+        ThermalWarningLevel = IOPMGetThermalWarningLevel(out var level) == kIOReturnSuccess ? (int)level : null;
 
         ReadCpuPowerStatus();
         ReadAssertionsStatus();
@@ -114,16 +114,16 @@ public sealed class PowerManagementStat : IDisposable
     {
         if ((IOPMCopyCPUPowerStatus(out var statusRef) != kIOReturnSuccess) || (statusRef == IntPtr.Zero))
         {
-            CpuSpeedLimit = -1;
-            CpuAvailableCpus = -1;
-            CpuSchedulerLimit = -1;
+            CpuSpeedLimit = null;
+            CpuAvailableCpus = null;
+            CpuSchedulerLimit = null;
             return;
         }
 
         using var status = new CFRef(statusRef);
-        CpuSpeedLimit = status.TryGetInt64(CpuSpeedLimitKey, out var speedLimit) ? (int)speedLimit : -1;
-        CpuAvailableCpus = status.TryGetInt64(CpuAvailableCpusKey, out var availableCpus) ? (int)availableCpus : -1;
-        CpuSchedulerLimit = status.TryGetInt64(CpuSchedulerLimitKey, out var schedulerLimit) ? (int)schedulerLimit : -1;
+        CpuSpeedLimit = status.TryGetInt64(CpuSpeedLimitKey, out var speedLimit) ? (int)speedLimit : null;
+        CpuAvailableCpus = status.TryGetInt64(CpuAvailableCpusKey, out var availableCpus) ? (int)availableCpus : null;
+        CpuSchedulerLimit = status.TryGetInt64(CpuSchedulerLimitKey, out var schedulerLimit) ? (int)schedulerLimit : null;
     }
 
     private void ReadAssertionsStatus()

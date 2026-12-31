@@ -17,8 +17,7 @@ foreach (var disk in disks)
 {
     using (disk)
     {
-        Console.WriteLine($"[disk{disk.Index}] {disk.Model}");
-        Console.WriteLine($"  BsdName:           {disk.BsdName}");
+        Console.WriteLine($"[{disk.BsdName}] {disk.Model}");
         Console.WriteLine($"  SerialNumber:      {disk.SerialNumber}");
         Console.WriteLine($"  FirmwareRevision:  {disk.FirmwareRevision}");
         Console.WriteLine($"  Size:              {disk.Size / 1024 / 1024 / 1024} GB");

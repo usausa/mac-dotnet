@@ -69,9 +69,9 @@ public sealed class ProcessSummary : IDisposable
                         continue;
                     }
 
-                    proc_bsdinfo bsdInfo;
-                    var bsdSize = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bsdInfo, sizeof(proc_bsdinfo));
-                    if (bsdSize < sizeof(proc_bsdinfo))
+                    proc_bsdshortinfo bsdInfo;
+                    var bsdSize = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &bsdInfo, sizeof(proc_bsdshortinfo));
+                    if (bsdSize < sizeof(proc_bsdshortinfo))
                     {
                         continue;
                     }

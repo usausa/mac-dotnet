@@ -20,7 +20,7 @@ public sealed class TemperatureSensor
 
     public required string DataTypeString { get; init; }
 
-    public double Value { get; internal set; }
+    public double? Value { get; internal set; }
 }
 
 // Voltage
@@ -39,7 +39,7 @@ public sealed class VoltageSensor
 
     public required string DataTypeString { get; init; }
 
-    public double Value { get; internal set; }
+    public double? Value { get; internal set; }
 }
 
 // Current
@@ -58,7 +58,7 @@ public sealed class CurrentSensor
 
     public required string DataTypeString { get; init; }
 
-    public double Value { get; internal set; }
+    public double? Value { get; internal set; }
 }
 
 // Power
@@ -77,7 +77,7 @@ public sealed class PowerSensor
 
     public required string DataTypeString { get; init; }
 
-    public double Value { get; internal set; }
+    public double? Value { get; internal set; }
 }
 
 // Fan
@@ -101,13 +101,13 @@ public sealed class FanSensor
 
     public int Index { get; }
 
-    public double ActualRpm { get; internal set; }
+    public double? ActualRpm { get; internal set; }
 
-    public double MinRpm { get; internal set; }
+    public double? MinRpm { get; internal set; }
 
-    public double MaxRpm { get; internal set; }
+    public double? MaxRpm { get; internal set; }
 
-    public double TargetRpm { get; internal set; }
+    public double? TargetRpm { get; internal set; }
 
     internal FanSensor(
         int index,
@@ -215,7 +215,7 @@ public sealed class SmcMonitor : IDisposable
                     continue;
                 }
 
-                if (ReadSensorValue(conn, key, dataType, dataSize, out var value) != KERN_SUCCESS)
+                if ((ReadSensorValue(conn, key, dataType, dataSize, out var value) != KERN_SUCCESS) || (value is null))
                 {
                     continue;
                 }
@@ -353,13 +353,18 @@ public sealed class SmcMonitor : IDisposable
             opened = true;
         }
 
-        if (!ReadSensors())
+        if (!ReadSensors(out var updated))
         {
-            if (opened || !connection.Open() || !ReadSensors())
+            if (opened || !connection.Open() || !ReadSensors(out updated))
             {
                 connection.Close();
                 return false;
             }
+        }
+
+        if (!updated)
+        {
+            return false;
         }
 
         UpdateAt = DateTime.Now;
@@ -367,10 +372,11 @@ public sealed class SmcMonitor : IDisposable
         return true;
     }
 
-    private bool ReadSensors()
+    private bool ReadSensors(out bool updated)
     {
         var conn = connection.Handle;
 
+        updated = false;
         foreach (var sensor in temperatures)
         {
             if (IsConnectionError(ReadSensorValue(conn, sensor.RawKey, sensor.DataType, sensor.DataSize, out var value)))
@@ -379,6 +385,7 @@ public sealed class SmcMonitor : IDisposable
             }
 
             sensor.Value = value;
+            updated |= value is not null;
         }
         foreach (var sensor in voltages)
         {
@@ -388,6 +395,7 @@ public sealed class SmcMonitor : IDisposable
             }
 
             sensor.Value = value;
+            updated |= value is not null;
         }
         foreach (var sensor in powers)
         {
@@ -397,6 +405,7 @@ public sealed class SmcMonitor : IDisposable
             }
 
             sensor.Value = value;
+            updated |= value is not null;
         }
         foreach (var sensor in currents)
         {
@@ -406,6 +415,7 @@ public sealed class SmcMonitor : IDisposable
             }
 
             sensor.Value = value;
+            updated |= value is not null;
         }
         foreach (var fan in fans)
         {
@@ -421,6 +431,7 @@ public sealed class SmcMonitor : IDisposable
             fan.MinRpm = minRpm;
             fan.MaxRpm = maxRpm;
             fan.TargetRpm = targetRpm;
+            updated |= (actualRpm is not null) || (minRpm is not null) || (maxRpm is not null) || (targetRpm is not null);
         }
 
         return true;
@@ -498,7 +509,7 @@ public sealed class SmcMonitor : IDisposable
         return kr;
     }
 
-    private static unsafe int ReadSensorValue(uint conn, uint rawKey, uint dataType, uint dataSize, out double value)
+    private static unsafe int ReadSensorValue(uint conn, uint rawKey, uint dataType, uint dataSize, out double? value)
     {
         var input = default(SMCKeyData_t);
         var output = default(SMCKeyData_t);
@@ -507,47 +518,42 @@ public sealed class SmcMonitor : IDisposable
         input.data8 = SMC_CMD_READ_BYTES;
 
         var kr = SmcCall(conn, &input, &output);
-        value = kr == KERN_SUCCESS ? DecodeValue(output.bytes, dataType, dataSize) : 0;
+        value = kr == KERN_SUCCESS ? DecodeValue(new ReadOnlySpan<byte>(output.bytes, 32), dataType, dataSize) : null;
         return kr;
     }
 
-    private static unsafe double DecodeValue(byte* bytes, uint dataType, uint dataSize)
+    internal static double? DecodeValue(ReadOnlySpan<byte> bytes, uint dataType, uint dataSize)
     {
         if ((dataType == DATA_TYPE_FLT) && (dataSize == 4))
         {
-            return BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(bytes, 4));
-        }
-        if ((dataType == DATA_TYPE_SP78) && (dataSize == 2))
-        {
-            return BinaryPrimitives.ReadInt16BigEndian(new ReadOnlySpan<byte>(bytes, 2)) / 256.0;
-        }
-        if ((dataType == DATA_TYPE_FPE2) && (dataSize == 2))
-        {
-            return BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(bytes, 2)) / 4.0;
+            return BinaryPrimitives.ReadSingleLittleEndian(bytes);
         }
         if ((dataType == DATA_TYPE_IOFT) && (dataSize == 8))
         {
-            return BinaryPrimitives.ReadInt64LittleEndian(new ReadOnlySpan<byte>(bytes, 8)) / 65536.0;
+            return BinaryPrimitives.ReadInt64LittleEndian(bytes) / 65536.0;
         }
-        if ((dataType == DATA_TYPE_UI8) && (dataSize == 1))
+
+        var digit = (char)(dataType & 0xFF);
+        if ((dataSize == 2) && Char.IsAsciiHexDigitLower(digit))
         {
-            return bytes[0];
+            var scale = (double)(1 << (Char.IsAsciiDigit(digit) ? digit - '0' : digit - 'a' + 10));
+            switch (dataType >> 16)
+            {
+                case DATA_TYPE_SP:
+                    return BinaryPrimitives.ReadInt16BigEndian(bytes) / scale;
+                case DATA_TYPE_FP:
+                    return BinaryPrimitives.ReadUInt16BigEndian(bytes) / scale;
+            }
         }
-        if ((dataType == DATA_TYPE_UI16) && (dataSize == 2))
-        {
-            return BinaryPrimitives.ReadUInt16BigEndian(new ReadOnlySpan<byte>(bytes, 2));
-        }
-        if ((dataType == DATA_TYPE_UI32) && (dataSize == 4))
-        {
-            return BinaryPrimitives.ReadUInt32BigEndian(new ReadOnlySpan<byte>(bytes, 4));
-        }
-        return 0;
+
+        return null;
     }
 
     private static unsafe int SmcCall(uint conn, SMCKeyData_t* input, SMCKeyData_t* output)
     {
         var outputSize = (UIntPtr)sizeof(SMCKeyData_t);
-        return IOConnectCallStructMethod(conn, KERNEL_INDEX_SMC, input, (UIntPtr)sizeof(SMCKeyData_t), output, &outputSize);
+        var kr = IOConnectCallStructMethod(conn, KERNEL_INDEX_SMC, input, (UIntPtr)sizeof(SMCKeyData_t), output, &outputSize);
+        return (kr == KERN_SUCCESS) && (output->result != 0) ? kIOReturnError : kr;
     }
 
     //--------------------------------------------------------------------------------

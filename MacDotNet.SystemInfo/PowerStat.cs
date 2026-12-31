@@ -136,19 +136,19 @@ public sealed class PowerStat : IDisposable
             switch (kind)
             {
                 case EnergyChannel.Cpu:
-                    cpuEnergy = joules;
+                    cpuEnergy += joules;
                     break;
                 case EnergyChannel.Gpu:
-                    gpuEnergy = joules;
+                    gpuEnergy += joules;
                     break;
                 case EnergyChannel.Ane:
-                    aneEnergy = joules;
+                    aneEnergy += joules;
                     break;
                 case EnergyChannel.Ram:
-                    ramEnergy = joules;
+                    ramEnergy += joules;
                     break;
                 case EnergyChannel.Pci:
-                    pciEnergy = joules;
+                    pciEnergy += joules;
                     break;
             }
         }

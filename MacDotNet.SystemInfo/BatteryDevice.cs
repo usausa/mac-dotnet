@@ -80,14 +80,14 @@ public sealed class BatteryDevice : IDisposable
     // Design
 
     // mAh
-    public int DesignCapacity { get; }
+    public int? DesignCapacity { get; }
 
     public int DesignCycleCount { get; }
 
     // State
 
     // %
-    public int Capacity { get; private set; }
+    public int? Capacity { get; private set; }
 
     public BatteryStatus Status { get; private set; }
 
@@ -102,29 +102,29 @@ public sealed class BatteryDevice : IDisposable
     // Charge
 
     // mAh
-    public int Charge { get; private set; }
+    public int? Charge { get; private set; }
 
     // mAh
-    public int ChargeFull { get; private set; }
+    public int? ChargeFull { get; private set; }
 
     public int CycleCount { get; private set; }
 
     // Electrical
 
     // mV
-    public int Voltage { get; private set; }
+    public int? Voltage { get; private set; }
 
     // mA (negative while discharging)
-    public int Current { get; private set; }
+    public int? Current { get; private set; }
 
     // C
-    public double Temperature { get; private set; }
+    public double? Temperature { get; private set; }
 
-    // Time (minutes, -1 = calculating or unavailable)
+    // Time (minutes, null = calculating or unavailable)
 
-    public int TimeToEmpty { get; private set; }
+    public int? TimeToEmpty { get; private set; }
 
-    public int TimeToFull { get; private set; }
+    public int? TimeToFull { get; private set; }
 
     // Health
 
@@ -143,10 +143,10 @@ public sealed class BatteryDevice : IDisposable
     // Derived
 
     // W (negative while discharging)
-    public double Power => Voltage * (double)Current / 1_000_000;
+    public double? Power => Voltage * (double?)Current / 1_000_000;
 
     // %
-    public double HealthPercent => DesignCapacity > 0 ? ChargeFull * 100.0 / DesignCapacity : 0;
+    public double? HealthPercent => DesignCapacity > 0 ? ChargeFull * 100.0 / DesignCapacity : null;
 
     //--------------------------------------------------------------------------------
     // Constructor
@@ -176,7 +176,7 @@ public sealed class BatteryDevice : IDisposable
         Manufacturer = properties.GetString("Manufacturer");
         DeviceName = properties.GetString("DeviceName");
         SerialNumber = properties.GetString("Serial") ?? properties.GetString("BatterySerialNumber");
-        DesignCapacity = (int)properties.GetInt64("DesignCapacity");
+        DesignCapacity = properties.TryGetInt64("DesignCapacity", out var designCapacity) ? (int)designCapacity : null;
         DesignCycleCount = (int)properties.GetInt64("DesignCycleCount9C");
 
         UpdateCore(properties);
@@ -253,23 +253,23 @@ public sealed class BatteryDevice : IDisposable
         AtWarnLevel = properties.GetBoolean(AtWarnLevelKey);
         AtCriticalLevel = properties.GetBoolean(AtCriticalLevelKey);
         CycleCount = (int)properties.GetInt64(CycleCountKey);
-        Voltage = (int)properties.GetInt64(VoltageKey);
-        Current = (int)properties.GetInt64(AmperageKey);
-        Temperature = properties.TryGetInt64(TemperatureKey, out var temperature) ? temperature / 100.0 : 0;
+        Voltage = properties.TryGetInt64(VoltageKey, out var voltage) ? (int)voltage : null;
+        Current = properties.TryGetInt64(AmperageKey, out var amperage) ? (int)amperage : null;
+        Temperature = properties.TryGetInt64(TemperatureKey, out var temperature) ? temperature / 100.0 : null;
 
         // Apple silicon publishes percent in CurrentCapacity/MaxCapacity and mAh in the AppleRaw* keys
         Charge = properties.TryGetInt64(AppleRawCurrentCapacityKey, out var charge) || properties.TryGetInt64(CurrentCapacityKey, out charge)
             ? (int)charge
-            : 0;
+            : null;
         ChargeFull = properties.TryGetInt64(AppleRawMaxCapacityKey, out var chargeFull) || properties.TryGetInt64(NominalChargeCapacityKey, out chargeFull) || properties.TryGetInt64(MaxCapacityKey, out chargeFull)
             ? (int)chargeFull
-            : 0;
+            : null;
 
         // Defaults when power source information is unavailable
         var maxCapacity = properties.GetInt64(MaxCapacityKey);
-        Capacity = maxCapacity > 0 ? (int)(properties.GetInt64(CurrentCapacityKey) * 100 / maxCapacity) : 0;
-        TimeToEmpty = -1;
-        TimeToFull = -1;
+        Capacity = (maxCapacity > 0) && properties.TryGetInt64(CurrentCapacityKey, out var currentCapacity) ? (int)(currentCapacity * 100 / maxCapacity) : null;
+        TimeToEmpty = null;
+        TimeToFull = null;
         Health = BatteryHealth.Unknown;
         HealthCondition = null;
         OptimizedChargingEngaged = false;
@@ -325,17 +325,17 @@ public sealed class BatteryDevice : IDisposable
             }
 
             var maxCapacity = description.GetInt64(SourceMaxCapacityKey);
-            if (maxCapacity > 0)
+            if ((maxCapacity > 0) && description.TryGetInt64(SourceCurrentCapacityKey, out var currentCapacity))
             {
-                Capacity = (int)(description.GetInt64(SourceCurrentCapacityKey) * 100 / maxCapacity);
+                Capacity = (int)(currentCapacity * 100 / maxCapacity);
             }
 
-            if (description.TryGetInt64(SourceTimeToEmptyKey, out var timeToEmpty))
+            if (description.TryGetInt64(SourceTimeToEmptyKey, out var timeToEmpty) && (timeToEmpty >= 0))
             {
                 TimeToEmpty = (int)timeToEmpty;
             }
 
-            if (description.TryGetInt64(SourceTimeToFullKey, out var timeToFull))
+            if (description.TryGetInt64(SourceTimeToFullKey, out var timeToFull) && (timeToFull >= 0))
             {
                 TimeToFull = (int)timeToFull;
             }

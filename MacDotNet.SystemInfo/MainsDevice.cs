@@ -63,13 +63,13 @@ public sealed class MainsDevice : IDisposable
     public bool AdapterConnected { get; private set; }
 
     // W
-    public int AdapterWatts { get; private set; }
+    public int? AdapterWatts { get; private set; }
 
     // mV
-    public int AdapterVoltage { get; private set; }
+    public int? AdapterVoltage { get; private set; }
 
     // mA
-    public int AdapterCurrent { get; private set; }
+    public int? AdapterCurrent { get; private set; }
 
     public int AdapterId { get; private set; }
 
@@ -91,8 +91,10 @@ public sealed class MainsDevice : IDisposable
     {
         using var blob = new CFRef(IOPSCopyPowerSourcesInfo());
         Supported = blob.IsValid;
-
-        Update();
+        if (Supported)
+        {
+            UpdateCore(blob);
+        }
     }
 
     internal static MainsDevice Create() => new();
@@ -121,6 +123,13 @@ public sealed class MainsDevice : IDisposable
             return false;
         }
 
+        UpdateCore(blob);
+
+        return true;
+    }
+
+    private void UpdateCore(CFRef blob)
+    {
         // Returned string is a constant and must not be released
         ProvidingSource = ToPowerSourceType(IOPSGetProvidingPowerSourceType(blob));
         Online = ProvidingSource == PowerSourceType.Ac;
@@ -140,8 +149,6 @@ public sealed class MainsDevice : IDisposable
         ReadAdapterDetails();
 
         UpdateAt = DateTime.Now;
-
-        return true;
     }
 
     private void ReadAdapterDetails()
@@ -151,9 +158,9 @@ public sealed class MainsDevice : IDisposable
         AdapterConnected = adapter.IsValid && (!adapter.TryGetInt64(FamilyCodeKey, out var family) || (family != kIOPSFamilyCodeDisconnected));
         if (!AdapterConnected)
         {
-            AdapterWatts = 0;
-            AdapterVoltage = 0;
-            AdapterCurrent = 0;
+            AdapterWatts = null;
+            AdapterVoltage = null;
+            AdapterCurrent = null;
             AdapterId = 0;
             AdapterFamily = 0;
             AdapterName = null;
@@ -163,9 +170,9 @@ public sealed class MainsDevice : IDisposable
             return;
         }
 
-        AdapterWatts = (int)adapter.GetInt64(WattsKey);
-        AdapterVoltage = adapter.TryGetInt64(VoltageKey, out var voltage) || adapter.TryGetInt64(AdapterVoltageKey, out voltage) ? (int)voltage : 0;
-        AdapterCurrent = (int)adapter.GetInt64(CurrentKey);
+        AdapterWatts = adapter.TryGetInt64(WattsKey, out var watts) ? (int)watts : null;
+        AdapterVoltage = adapter.TryGetInt64(VoltageKey, out var voltage) || adapter.TryGetInt64(AdapterVoltageKey, out voltage) ? (int)voltage : null;
+        AdapterCurrent = adapter.TryGetInt64(CurrentKey, out var current) ? (int)current : null;
         AdapterId = (int)adapter.GetInt64(AdapterIdKey);
         AdapterFamily = (int)adapter.GetInt64(FamilyCodeKey);
         AdapterName = adapter.GetString(NameKey);

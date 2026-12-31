@@ -60,6 +60,7 @@ public static class DiskInfo
         string? serialNumber = null;
         string? firmwareRevision = null;
         string? mediumType = null;
+        var deviceBlockSize = 0L;
         using var devCharDict = entry.GetDictionary("Device Characteristics");
         if (devCharDict.IsValid)
         {
@@ -68,6 +69,7 @@ public static class DiskInfo
             serialNumber = devCharDict.GetString("Serial Number");
             firmwareRevision = devCharDict.GetString("Product Revision Level");
             mediumType = devCharDict.GetString("Medium Type");
+            deviceBlockSize = devCharDict.GetInt64("Physical Block Size");
         }
 
         // Protocol Characteristics
@@ -88,12 +90,6 @@ public static class DiskInfo
         var removable = entry.SearchBool("Removable");
         var ejectable = entry.SearchBool("Ejectable");
         var contentType = entry.SearchString("Content");
-
-        // Fall back block size
-        if ((physicalBlockSize <= 0) && (logicalBlockSize > 0))
-        {
-            physicalBlockSize = logicalBlockSize;
-        }
 
         // Build the model string (concatenate vendor name if present)
         var model = BuildModelString(modelName, vendorName);
@@ -152,7 +148,7 @@ public static class DiskInfo
             MediumType = medium,
             Removable = removable,
             Ejectable = ejectable,
-            PhysicalBlockSize = physicalBlockSize > 0 ? (uint)physicalBlockSize : 0,
+            PhysicalBlockSize = SelectBlockSize(deviceBlockSize, physicalBlockSize, logicalBlockSize),
             LogicalBlockSize = logicalBlockSize > 0 ? (uint)logicalBlockSize : 0,
             Size = diskSize > 0 ? (ulong)diskSize : 0,
             BusType = busType,
@@ -161,6 +157,19 @@ public static class DiskInfo
             SmartType = smartType,
             Smart = smart
         };
+    }
+
+    private static uint SelectBlockSize(params ReadOnlySpan<long> candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (candidate > 0)
+            {
+                return (uint)candidate;
+            }
+        }
+
+        return 0;
     }
 
     private static string BuildModelString(string? modelName, string? vendorName)

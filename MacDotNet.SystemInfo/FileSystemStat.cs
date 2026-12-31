@@ -41,6 +41,8 @@ public sealed class FileSystemEntry
 
     internal byte[] MountPointBytes { get; }
 
+    internal long FileSystemId { get; }
+
     // Identity
 
     public string MountPoint { get; }
@@ -83,9 +85,10 @@ public sealed class FileSystemEntry
 
     public uint OwnerUid { get; internal set; }
 
-    internal FileSystemEntry(ReadOnlySpan<byte> mountPoint, string fileSystem, string deviceName, string? diskBsdName)
+    internal FileSystemEntry(ReadOnlySpan<byte> mountPoint, long fileSystemId, string fileSystem, string deviceName, string? diskBsdName)
     {
         MountPointBytes = mountPoint.ToArray();
+        FileSystemId = fileSystemId;
         MountPoint = Encoding.UTF8.GetString(mountPoint);
         FileSystem = fileSystem;
         DeviceName = deviceName;
@@ -169,11 +172,12 @@ public sealed class FileSystemStat : IDisposable
                 }
 
                 var mountPoint = GetMountPoint(buf + i);
+                var fileSystemId = *(long*)&buf[i].f_fsid;
 
                 var entry = default(FileSystemEntry);
                 foreach (var item in entries)
                 {
-                    if (mountPoint.SequenceEqual(item.MountPointBytes))
+                    if ((item.FileSystemId == fileSystemId) && mountPoint.SequenceEqual(item.MountPointBytes))
                     {
                         entry = item;
                         break;
@@ -185,6 +189,7 @@ public sealed class FileSystemStat : IDisposable
                     var deviceName = Marshal.PtrToStringUTF8((IntPtr)buf[i].f_mntfromname) ?? string.Empty;
                     entry = new FileSystemEntry(
                         mountPoint,
+                        fileSystemId,
                         Marshal.PtrToStringUTF8((IntPtr)buf[i].f_fstypename) ?? string.Empty,
                         deviceName,
                         FindPhysicalDiskBsdName(deviceName));

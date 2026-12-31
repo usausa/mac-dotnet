@@ -138,9 +138,7 @@ public sealed class GpuDevice : IDisposable
         }
 
         using var perfDict = new CFRef(perf);
-        UpdateCore(perfDict);
-
-        return true;
+        return UpdateCore(perfDict);
     }
 
     //--------------------------------------------------------------------------------
@@ -155,14 +153,13 @@ public sealed class GpuDevice : IDisposable
             return false;
         }
 
-        UpdateCore(perfDict);
-
-        return true;
+        return UpdateCore(perfDict);
     }
 
-    private void UpdateCore(CFRef perfDict)
+    private bool UpdateCore(CFRef perfDict)
     {
-        if (perfDict.IsValid && (CFGetTypeID(perfDict) == CFDictionaryGetTypeID()))
+        var valid = perfDict.IsValid && (CFGetTypeID(perfDict) == CFDictionaryGetTypeID());
+        if (valid)
         {
             DeviceUtilization = perfDict.GetUInt64(DeviceUtilizationKey);
             RendererUtilization = perfDict.GetUInt64(RendererUtilizationKey);
@@ -174,19 +171,6 @@ public sealed class GpuDevice : IDisposable
             AllocatedParameterBufferSize = perfDict.GetUInt64(AllocatedParameterBufferSizeKey);
             RecoveryCount = perfDict.GetUInt64(RecoveryCountKey);
             SplitSceneCount = perfDict.GetUInt64(SplitSceneCountKey);
-        }
-        else
-        {
-            DeviceUtilization = 0;
-            RendererUtilization = 0;
-            TilerUtilization = 0;
-            AllocSystemMemory = 0;
-            InUseSystemMemory = 0;
-            InUseSystemMemoryDriver = 0;
-            TiledSceneBytes = 0;
-            AllocatedParameterBufferSize = 0;
-            RecoveryCount = 0;
-            SplitSceneCount = 0;
         }
 
         using var agcInfo = new CFRef(IORegistryEntryCreateCFProperty(entry.Value, AgcInfoKey, IntPtr.Zero, 0));
@@ -200,7 +184,12 @@ public sealed class GpuDevice : IDisposable
             PowerState = false;
         }
 
-        UpdateAt = DateTime.Now;
+        if (valid)
+        {
+            UpdateAt = DateTime.Now;
+        }
+
+        return valid;
     }
 
     private static string? GetIOClass(uint entry)

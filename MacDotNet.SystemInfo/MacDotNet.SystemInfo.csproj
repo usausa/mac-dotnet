@@ -13,4 +13,8 @@
     <PackageTags>macos iokit system</PackageTags>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="MacDotNet.SystemInfo.Tests" />
+  </ItemGroup>
+
 </Project>

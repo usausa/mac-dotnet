@@ -124,13 +124,11 @@ public sealed class HardwareCommand : ICommandHandler
         {
             Console.WriteLine("[CPU Cores]");
             var pCore = hw.PerformanceCoreLevel;
-            var freqStr = pCore.CpuFrequencyMax > 0 ? $", {pCore.CpuFrequencyMax / 1_000_000}MHz" : string.Empty;
-            Console.WriteLine($"  P-Core ({pCore.Name}): {pCore.PhysicalCpu} physical, {pCore.LogicalCpu} logical, L2={DisplayFormatter.FormatBytes((ulong)pCore.L2CacheSize)}{freqStr}");
+            Console.WriteLine($"  P-Core ({pCore.Name}): {pCore.PhysicalCpu} physical, {pCore.LogicalCpu} logical, L2={DisplayFormatter.FormatBytes((ulong)pCore.L2CacheSize)}");
             if (hw.EfficiencyCoreCount > 0)
             {
                 var eCore = hw.EfficiencyCoreLevel;
-                freqStr = eCore.CpuFrequencyMax > 0 ? $", {eCore.CpuFrequencyMax / 1_000_000}MHz" : string.Empty;
-                Console.WriteLine($"  E-Core ({eCore.Name}): {eCore.PhysicalCpu} physical, {eCore.LogicalCpu} logical, L2={DisplayFormatter.FormatBytes((ulong)eCore.L2CacheSize)}{freqStr}");
+                Console.WriteLine($"  E-Core ({eCore.Name}): {eCore.PhysicalCpu} physical, {eCore.LogicalCpu} logical, L2={DisplayFormatter.FormatBytes((ulong)eCore.L2CacheSize)}");
             }
         }
 
@@ -806,7 +804,7 @@ public sealed class BatteryCommand : ICommandHandler
         return ValueTask.CompletedTask;
     }
 
-    private static string FormatMinutes(int minutes) => minutes < 0 ? "-" : $"{minutes / 60}:{minutes % 60:D2}";
+    private static string FormatMinutes(int? minutes) => minutes is null ? "-" : $"{minutes / 60}:{minutes % 60:D2}";
 }
 
 //--------------------------------------------------------------------------------
@@ -859,10 +857,10 @@ public sealed class PowerManagementCommand : ICommandHandler
 
         Console.WriteLine("[Thermal]");
         Console.WriteLine($"  ThermalState:        {(pm.ThermalStateSupported ? pm.ThermalState.ToString() : "-")}");
-        Console.WriteLine($"  ThermalWarningLevel: {(pm.ThermalWarningLevel < 0 ? "-" : $"{pm.ThermalWarningLevel}")}");
-        Console.WriteLine($"  CpuSpeedLimit:       {(pm.CpuSpeedLimit < 0 ? "-" : $"{pm.CpuSpeedLimit} %")}");
-        Console.WriteLine($"  CpuAvailableCpus:    {(pm.CpuAvailableCpus < 0 ? "-" : $"{pm.CpuAvailableCpus}")}");
-        Console.WriteLine($"  CpuSchedulerLimit:   {(pm.CpuSchedulerLimit < 0 ? "-" : $"{pm.CpuSchedulerLimit} %")}");
+        Console.WriteLine($"  ThermalWarningLevel: {(pm.ThermalWarningLevel is null ? "-" : $"{pm.ThermalWarningLevel}")}");
+        Console.WriteLine($"  CpuSpeedLimit:       {(pm.CpuSpeedLimit is null ? "-" : $"{pm.CpuSpeedLimit} %")}");
+        Console.WriteLine($"  CpuAvailableCpus:    {(pm.CpuAvailableCpus is null ? "-" : $"{pm.CpuAvailableCpus}")}");
+        Console.WriteLine($"  CpuSchedulerLimit:   {(pm.CpuSchedulerLimit is null ? "-" : $"{pm.CpuSchedulerLimit} %")}");
         Console.WriteLine("[Power]");
         Console.WriteLine($"  LowPowerMode:        {(pm.LowPowerModeSupported ? pm.IsLowPowerModeEnabled.ToString() : "-")}");
         Console.WriteLine("[Sleep Assertions]");
@@ -940,7 +938,7 @@ public sealed class SensorCommand : ICommandHandler
             Console.WriteLine($"  {new string('-', 47)}");
             foreach (var s in monitor.Temperatures)
             {
-                Console.WriteLine($"  {s.Key,-6} {s.DataTypeString,-5} {s.Description,-25} {s.Value,6:F1} C {DisplayFormatter.MakeBar(s.Value, maxTemp, 12)}");
+                Console.WriteLine($"  {s.Key,-6} {s.DataTypeString,-5} {s.Description,-25} {s.Value,6:F1} C {DisplayFormatter.MakeBar(s.Value ?? 0, maxTemp, 12)}");
             }
             Console.WriteLine($"  Total: {monitor.Temperatures.Count} sensors");
         }
@@ -1149,7 +1147,7 @@ public sealed class SummaryCommand : ICommandHandler
         var pm = monitor.PowerManagement;
         var thermal = pm.ThermalStateSupported ? pm.ThermalState.ToString() : "-";
         var lowPower = pm.LowPowerModeSupported ? (pm.IsLowPowerModeEnabled ? "On" : "Off") : "-";
-        var cpuLimit = pm.CpuSpeedLimit < 0 ? "-" : $"{pm.CpuSpeedLimit} %";
+        var cpuLimit = pm.CpuSpeedLimit is null ? "-" : $"{pm.CpuSpeedLimit} %";
         lines.Add(("Thermal:", $"{thermal}  Low Power Mode: {lowPower}  CPU Speed Limit: {cpuLimit}  Prevent Sleep: {pm.PreventUserIdleSystemSleep}"));
 
         var labelWidth = lines.Max(l => l.Label.Length);

@@ -109,9 +109,9 @@ public sealed class FanSensorEntry
     private readonly FanSensor sensor;
 
     public int Index => sensor.Index;
-    public double ActualRpm => sensor.ActualRpm;
-    public double MinRpm => sensor.MinRpm;
-    public double MaxRpm => sensor.MaxRpm;
+    public double? ActualRpm => sensor.ActualRpm;
+    public double? MinRpm => sensor.MinRpm;
+    public double? MaxRpm => sensor.MaxRpm;
 
     internal FanSensorEntry(FanSensor fanSensor)
     {

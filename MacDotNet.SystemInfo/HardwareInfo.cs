@@ -42,8 +42,6 @@ public sealed record CorePerformanceLevel
     public int CpusPerL2 { get; init; }
 
     public int L2CacheSize { get; init; }
-
-    public int CpuFrequencyMax { get; init; }
 }
 
 // ReSharper disable StringLiteralTypo
@@ -130,10 +128,10 @@ public sealed class HardwareInfo
         Packages = GetSystemControlInt32("hw.packages");
 
         var levels = GetSystemControlInt32("hw.nperflevels");
-        PerformanceCoreCount = levels > 0 ? GetSystemControlInt32("hw.perflevel0.logicalcpu") : 0;
-        EfficiencyCoreCount = levels > 1 ? GetSystemControlInt32("hw.perflevel1.logicalcpu") : 0;
         PerformanceCoreLevel = levels > 0 ? ReadCorePerformanceLevel(0) : new CorePerformanceLevel();
         EfficiencyCoreLevel = levels > 1 ? ReadCorePerformanceLevel(1) : new CorePerformanceLevel();
+        PerformanceCoreCount = PerformanceCoreLevel.LogicalCpu;
+        EfficiencyCoreCount = EfficiencyCoreLevel.LogicalCpu;
 
         Gpus = ReadGpus();
     }
@@ -172,8 +170,7 @@ public sealed class HardwareInfo
             PhysicalCpu = GetSystemControlInt32($"hw.perflevel{index}.physicalcpu"),
             LogicalCpu = GetSystemControlInt32($"hw.perflevel{index}.logicalcpu"),
             CpusPerL2 = GetSystemControlInt32($"hw.perflevel{index}.cpusperl2"),
-            L2CacheSize = GetSystemControlInt32($"hw.perflevel{index}.l2cachesize"),
-            CpuFrequencyMax = GetSystemControlInt32($"hw.perflevel{index}.cpufreq_max")
+            L2CacheSize = GetSystemControlInt32($"hw.perflevel{index}.l2cachesize")
         };
     }
 

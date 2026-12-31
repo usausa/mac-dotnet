@@ -34,6 +34,8 @@ public sealed class CpuCoreFrequency
 
 public sealed class CpuFrequency : IDisposable
 {
+    private const uint HertzTableThreshold = 100_000_000;
+
     private static readonly Lazy<(int[] ECore, int[] PCore)> FrequencyTables = new(ReadFrequencyTables);
 
     private readonly List<CpuCoreFrequency> cores = [];
@@ -242,11 +244,6 @@ public sealed class CpuFrequency : IDisposable
     // ReSharper disable once RedundantUnsafeContext
     private static unsafe (int[] ECore, int[] PCore) ReadFrequencyTables()
     {
-        var cpuName = GetSystemControlString("machdep.cpu.brand_string") ?? string.Empty;
-        var multiplier = cpuName.Contains("M4", StringComparison.OrdinalIgnoreCase) || cpuName.Contains("M5", StringComparison.OrdinalIgnoreCase)
-            ? 1000u
-            : 1_000_000u;
-
         int[] eCore = [];
         int[] pCore = [];
 
@@ -274,14 +271,14 @@ public sealed class CpuFrequency : IDisposable
                 var eData = CFDictionaryGetValue(props, eKey);
                 if (eData != IntPtr.Zero)
                 {
-                    eCore = ConvertToFrequencyTable(eData, multiplier);
+                    eCore = ParseFrequencyTable(new ReadOnlySpan<byte>((void*)CFDataGetBytePtr(eData), (int)CFDataGetLength(eData)));
                 }
 
                 using var pKey = CFRef.CreateString("voltage-states5-sram");
                 var pData = CFDictionaryGetValue(props, pKey);
                 if (pData != IntPtr.Zero)
                 {
-                    pCore = ConvertToFrequencyTable(pData, multiplier);
+                    pCore = ParseFrequencyTable(new ReadOnlySpan<byte>((void*)CFDataGetBytePtr(pData), (int)CFDataGetLength(pData)));
                 }
             }
         }
@@ -289,18 +286,16 @@ public sealed class CpuFrequency : IDisposable
         return (eCore, pCore);
     }
 
-#if NET11_0_OR_GREATER
-    private static int[] ConvertToFrequencyTable(IntPtr cfData, uint multiplier)
-#else
-    // ReSharper disable once RedundantUnsafeContext
-    private static unsafe int[] ConvertToFrequencyTable(IntPtr cfData, uint multiplier)
-#endif
+    internal static int[] ParseFrequencyTable(ReadOnlySpan<byte> bytes)
     {
-        var length = (int)CFDataGetLength(cfData);
-        var ptr = CFDataGetBytePtr(cfData);
-        var bytes = new ReadOnlySpan<byte>((void*)ptr, length);
+        var result = new int[bytes.Length / 8];
+        var max = 0u;
+        for (var i = 0; i < result.Length; i++)
+        {
+            max = Math.Max(max, BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(i * 8, 4)));
+        }
 
-        var result = new int[length / 8];
+        var multiplier = max < HertzTableThreshold ? 1000u : 1_000_000u;
         for (var i = 0; i < result.Length; i++)
         {
             var v = BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(i * 8, 4));

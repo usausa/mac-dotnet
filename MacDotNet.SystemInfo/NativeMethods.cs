@@ -94,6 +94,7 @@ internal static partial class NativeMethods
 
     // IOReturn (IOKit/IOReturn.h)
     public const int kIOReturnSuccess = 0;
+    public const int kIOReturnError = unchecked((int)0xE00002BC);
 
     // Errors treated as a lost SMC connection
     // The connection survives sleep and wake (M0-3); these cover a connection lost in other ways, such as a driver restart
@@ -126,12 +127,9 @@ internal static partial class NativeMethods
 
     // SMC data type codes (4-char big-endian uint32)
     public const uint DATA_TYPE_FLT = 0x666C7420;   // "flt " — 32-bit IEEE 754 float
-    public const uint DATA_TYPE_SP78 = 0x73703738;  // "sp78" — signed fixed-point Q7.8 (temperature)
-    public const uint DATA_TYPE_FPE2 = 0x66706532;  // "fpe2" — unsigned fixed-point Qn.2 (e.g. fan RPM)
+    public const uint DATA_TYPE_SP = 0x7370;        // "spXY" — signed fixed-point QX.Y (e.g. temperature)
+    public const uint DATA_TYPE_FP = 0x6670;        // "fpXY" — unsigned fixed-point QX.Y (e.g. fan RPM)
     public const uint DATA_TYPE_IOFT = 0x696F6674;  // "ioft" — signed fixed-point Q16.16
-    public const uint DATA_TYPE_UI8 = 0x75693820;   // "ui8 " — 8-bit unsigned integer
-    public const uint DATA_TYPE_UI16 = 0x75693136;  // "ui16" — 16-bit unsigned integer
-    public const uint DATA_TYPE_UI32 = 0x75693332;  // "ui32" — 32-bit unsigned integer
 
     //------------------------------------------------------------------------
     // Struct
@@ -453,20 +451,16 @@ internal static partial class NativeMethods
     //------------------------------------------------------------------------
 
     [LibraryImport("libc")]
-    public static partial int sysctlbyname([MarshalAs(UnmanagedType.LPStr)] string name, ref timeval oldp, ref int oldlen, IntPtr newp, int newlen);
-
-    [LibraryImport("libc")]
     public static partial int sysctlbyname([MarshalAs(UnmanagedType.LPUTF8Str)] string name, void* oldp, ref IntPtr oldlenp, IntPtr newp, IntPtr newlen);
 
     [LibraryImport("libc")]
     public static partial int getloadavg(double* loadavg, int nelem);
 
-    [LibraryImport("libc")]
-    public static partial int getfsstat(statfs* buf, int bufsize, int mode);
+    [LibraryImport("libc", EntryPoint = "getfsstat")]
+    private static partial int getfsstat_default(statfs* buf, int bufsize, int mode);
 
-    // ReSharper disable once StringLiteralTypo
-    [LibraryImport("libc", EntryPoint = "statfs")]
-    public static partial int statfs_path([MarshalAs(UnmanagedType.LPUTF8Str)] string path, statfs* buf);
+    [LibraryImport("libc", EntryPoint = "getfsstat$INODE64")]
+    private static partial int getfsstat_inode64(statfs* buf, int bufsize, int mode);
 
     [LibraryImport("libc")]
     public static partial int sysctl(int* name, uint namelen, void* oldp, ref IntPtr oldlenp, IntPtr newp, IntPtr newlen);
@@ -789,6 +783,9 @@ internal static partial class NativeMethods
     //------------------------------------------------------------------------
     // Helper
     //------------------------------------------------------------------------
+
+    public static unsafe int getfsstat(statfs* buf, int bufsize, int mode) =>
+        RuntimeInformation.ProcessArchitecture == Architecture.X64 ? getfsstat_inode64(buf, bufsize, mode) : getfsstat_default(buf, bufsize, mode);
 
     public static unsafe int GetSystemControlInt32(string name)
     {
