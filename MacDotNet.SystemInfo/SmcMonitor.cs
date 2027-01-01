@@ -546,7 +546,6 @@ public sealed class SmcMonitor : IDisposable
             }
         }
 
-        // TODO ui8, ui16 and ui32 are excluded, check on a real Mac whether to restore them
         return null;
     }
 
